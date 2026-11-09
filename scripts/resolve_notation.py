@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-notation.py — skill notations for track-tasks, e.g. `^task:20260927091033`.
+resolve_notation.py — skill notations for track-tasks, e.g. `^task:20260927091033`.
 
 A notation is a short reference typed into a prompt. This skill resolves it
 into an expanded form, the text the notation stands for, which the prompt hook

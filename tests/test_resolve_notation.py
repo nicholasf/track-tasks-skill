@@ -7,7 +7,7 @@ import pytest
 
 import hooks
 import hooks_install
-import notation
+import resolve_notation
 from task import Task, to_toml
 
 MAIN = Path(__file__).resolve().parents[1] / 'scripts' / 'main.py'
@@ -37,55 +37,55 @@ def project(tmp_path: Path) -> Path:
 # ── Finding notations ────────────────────────────────────────────────────────
 
 def test_find_notations_bare_key_and_payload():
-    assert notation.find_notations('^task and ^task:abc', '^task') == [('^task', ''), ('^task:abc', 'abc')]
+    assert resolve_notation.find_notations('^task and ^task:abc', '^task') == [('^task', ''), ('^task:abc', 'abc')]
 
 
 def test_find_notations_needs_whitespace_before():
-    assert notation.find_notations('x^task:abc', '^task') == []
+    assert resolve_notation.find_notations('x^task:abc', '^task') == []
 
 
 def test_find_notations_key_must_not_run_on():
-    assert notation.find_notations('^tasks ^task-x', '^task') == []
+    assert resolve_notation.find_notations('^tasks ^task-x', '^task') == []
 
 
 def test_find_notations_strips_trailing_punctuation():
-    assert notation.find_notations('is ^task:abc done?', '^task') == [('^task:abc', 'abc')]
+    assert resolve_notation.find_notations('is ^task:abc done?', '^task') == [('^task:abc', 'abc')]
 
 
 def test_find_notations_decodes_payload():
-    assert notation.find_notations('^task:a+b%2Fc', '^task') == [('^task:a+b%2Fc', 'a b/c')]
+    assert resolve_notation.find_notations('^task:a+b%2Fc', '^task') == [('^task:a+b%2Fc', 'a b/c')]
 
 
 def test_find_notations_drops_duplicates():
-    assert notation.find_notations('^task:a then ^task:a', '^task') == [('^task:a', 'a')]
+    assert resolve_notation.find_notations('^task:a then ^task:a', '^task') == [('^task:a', 'a')]
 
 
 def test_find_notations_other_skill_key_is_ignored():
-    assert notation.find_notations('^top:pond', '^task') == []
+    assert resolve_notation.find_notations('^top:pond', '^task') == []
 
 
 # ── Front matter ─────────────────────────────────────────────────────────────
 
 def test_skill_md_declares_task_key():
-    assert notation.read_notation_key() == '^task'
-    assert notation.read_skill_name() == 'track-tasks'
+    assert resolve_notation.read_notation_key() == '^task'
+    assert resolve_notation.read_skill_name() == 'track-tasks'
 
 
 def test_read_notation_key_defaults_when_missing(tmp_path):
     skill_md = tmp_path / 'SKILL.md'
     skill_md.write_text('---\nname: x\n---\nbody\n')
-    assert notation.read_notation_key(skill_md) == notation.DEFAULT_KEY
+    assert resolve_notation.read_notation_key(skill_md) == resolve_notation.DEFAULT_KEY
 
 
 # ── Resolving ────────────────────────────────────────────────────────────────
 
 def test_load_tasks_skips_unparseable(project):
     (project / 'tasks' / 'pending' / 'broken.toml').write_text('not = [valid')
-    assert len(notation.load_tasks(project)) == 3
+    assert len(resolve_notation.load_tasks(project)) == 3
 
 
 def test_expand_by_short_code(project):
-    tag, kind, text = notation.expand('20260927091033', project, notation.load_tasks(project))
+    tag, kind, text = resolve_notation.expand('20260927091033', project, resolve_notation.load_tasks(project))
     assert (tag, kind) == ('expanded', 'task')
     assert 'Task 20260927091033: Add notation' in text
     assert 'File: tasks/pending/2026-09-27T09-10-33-add-notation.toml' in text
@@ -94,13 +94,13 @@ def test_expand_by_short_code(project):
 
 
 def test_expand_by_slug_is_case_insensitive(project):
-    tag, _, text = notation.expand('Wire-Hooks', project, notation.load_tasks(project))
+    tag, _, text = resolve_notation.expand('Wire-Hooks', project, resolve_notation.load_tasks(project))
     assert tag == 'expanded'
     assert 'Status: in_progress' in text
 
 
 def test_expand_task_without_short_code_uses_slug(project):
-    _, _, text = notation.expand('old-task', project, notation.load_tasks(project))
+    _, _, text = resolve_notation.expand('old-task', project, resolve_notation.load_tasks(project))
     assert text.startswith('Task old-task: Old task')
     assert 'Result: Did it.' in text
 
@@ -108,7 +108,7 @@ def test_expand_task_without_short_code_uses_slug(project):
 def test_expand_counts_failures_without_their_outcome(project):
     _write(project, 'pending', '2026-10-01T00-00-00-flaky', title='Flaky',
            sections={'1': {'type': 'failure', 'outcome': 'secret outcome', 'log': 'long log'}})
-    _, _, text = notation.expand('flaky', project, notation.load_tasks(project))
+    _, _, text = resolve_notation.expand('flaky', project, resolve_notation.load_tasks(project))
     assert 'Failed attempts: 1' in text
     assert 'secret outcome' not in text
 
@@ -116,33 +116,33 @@ def test_expand_counts_failures_without_their_outcome(project):
 def test_expand_programme_lists_sub_tasks(project):
     _write(project, 'pending', '2026-10-01T00-00-00-programme', title='Programme',
            sub_tasks=[{'slug': 'a', 'done': True}, {'slug': 'b'}])
-    _, _, text = notation.expand('programme', project, notation.load_tasks(project))
+    _, _, text = resolve_notation.expand('programme', project, resolve_notation.load_tasks(project))
     assert 'Programme: 1/2 sub-tasks done: a (done), b (not done)' in text
 
 
 def test_expand_empty_payload_lists_pending_and_in_progress(project):
-    tag, kind, text = notation.expand('', project, notation.load_tasks(project))
+    tag, kind, text = resolve_notation.expand('', project, resolve_notation.load_tasks(project))
     assert (tag, kind) == ('expanded', 'summary')
     assert 'Add notation' in text and 'Wire hooks' in text
     assert 'Old task' not in text
 
 
 def test_expand_bucket(project):
-    tag, kind, text = notation.expand('completed', project, notation.load_tasks(project))
+    tag, kind, text = resolve_notation.expand('completed', project, resolve_notation.load_tasks(project))
     assert (tag, kind) == ('expanded', 'bucket')
     assert text.startswith('Completed tasks (1):')
     assert 'old-task  [completed]  Old task' in text
 
 
 def test_expand_empty_bucket(project):
-    _, _, text = notation.expand('deprecated', project, notation.load_tasks(project))
+    _, _, text = resolve_notation.expand('deprecated', project, resolve_notation.load_tasks(project))
     assert text == 'Deprecated tasks: none.'
 
 
 def test_expand_listing_is_capped(tmp_path):
-    for i in range(notation.DEFAULT_LISTED + 5):
+    for i in range(resolve_notation.DEFAULT_LISTED + 5):
         _write(tmp_path, 'completed', f'2026-01-01T00-00-{i:02d}-t{i:02d}', status='completed')
-    _, _, text = notation.expand('completed', tmp_path, notation.load_tasks(tmp_path))
+    _, _, text = resolve_notation.expand('completed', tmp_path, resolve_notation.load_tasks(tmp_path))
     assert '… 5 older not shown.' in text
     assert 't24' in text and 't00' not in text
 
@@ -150,7 +150,7 @@ def test_expand_listing_is_capped(tmp_path):
 def test_expand_bucket_with_count(tmp_path):
     for i in range(40):
         _write(tmp_path, 'completed', f'2026-01-01T00-00-{i:02d}-t{i:02d}', status='completed')
-    tag, _, text = notation.expand('completed:33', tmp_path, notation.load_tasks(tmp_path))
+    tag, _, text = resolve_notation.expand('completed:33', tmp_path, resolve_notation.load_tasks(tmp_path))
     assert tag == 'expanded'
     assert text.count('[completed]') == 33
     assert '… 7 older not shown.' in text
@@ -158,42 +158,42 @@ def test_expand_bucket_with_count(tmp_path):
 
 
 def test_expand_bucket_count_above_total_lists_all(project):
-    _, _, text = notation.expand('completed:50', project, notation.load_tasks(project))
+    _, _, text = resolve_notation.expand('completed:50', project, resolve_notation.load_tasks(project))
     assert text.count('[completed]') == 1
     assert 'older not shown' not in text
 
 
 @pytest.mark.parametrize('count', ['0', 'abc', '-3', '2.5'])
 def test_expand_bucket_bad_count_is_an_error(project, count):
-    tag, kind, text = notation.expand(f'completed:{count}', project, notation.load_tasks(project))
+    tag, kind, text = resolve_notation.expand(f'completed:{count}', project, resolve_notation.load_tasks(project))
     assert (tag, kind) == ('error', 'count')
     assert f"'{count}' is not a count" in text
 
 
 def test_find_and_expand_bucket_count_from_prompt(project):
-    out = notation.expand_prompt('show me ^task:Completed:5.', project)
+    out = resolve_notation.expand_prompt('show me ^task:Completed:5.', project)
     assert '<notation>^task:Completed:5</notation>' in out
     assert 'Completed tasks (1):' in out
 
 
 def test_legend_mentions_count():
-    assert '[:count]' in notation.legend('^task')
+    assert '[:count]' in resolve_notation.legend('^task')
 
 
 def test_expand_unknown_handle_suggests_partial_slug(project):
-    tag, kind, text = notation.expand('add', project, notation.load_tasks(project))
+    tag, kind, text = resolve_notation.expand('add', project, resolve_notation.load_tasks(project))
     assert (tag, kind) == ('error', 'unknown')
     assert "Unknown handle 'add'" in text
     assert 'Did you mean: add-notation' in text
 
 
 def test_expand_unknown_handle_suggests_close_bucket(project):
-    _, _, text = notation.expand('complted', project, notation.load_tasks(project))
+    _, _, text = resolve_notation.expand('complted', project, resolve_notation.load_tasks(project))
     assert 'Did you mean: completed?' in text
 
 
 def test_expand_without_tasks_directory(tmp_path):
-    tag, _, text = notation.expand('x', tmp_path, [])
+    tag, _, text = resolve_notation.expand('x', tmp_path, [])
     assert tag == 'error'
     assert 'No tasks/ directory' in text
 
@@ -201,7 +201,7 @@ def test_expand_without_tasks_directory(tmp_path):
 # ── Expanded forms ───────────────────────────────────────────────────────────
 
 def test_build_expanded_form_escapes_and_indents():
-    form = notation.build_expanded_form('^task:a&b', 'error', 'bad <x>\nline two', 'track-tasks')
+    form = resolve_notation.build_expanded_form('^task:a&b', 'error', 'bad <x>\nline two', 'track-tasks')
     assert form == (
         '<skill-notation skill="track-tasks">\n'
         '  <notation>^task:a&amp;b</notation>\n'
@@ -214,26 +214,26 @@ def test_build_expanded_form_escapes_and_indents():
 
 
 def test_expand_prompt_one_block_per_notation_in_order(project):
-    out = notation.expand_prompt('compare ^task:wire-hooks with ^task:20260927091033', project)
+    out = resolve_notation.expand_prompt('compare ^task:wire-hooks with ^task:20260927091033', project)
     assert out.count('<skill-notation skill="track-tasks">') == 2
     assert out.index('^task:wire-hooks') < out.index('^task:20260927091033')
 
 
 def test_expand_prompt_without_notations_is_empty(project):
-    assert notation.expand_prompt('what tasks are pending?', project) == ''
+    assert resolve_notation.expand_prompt('what tasks are pending?', project) == ''
 
 
 # ── Completion ───────────────────────────────────────────────────────────────
 
 def test_completion_lists_buckets_then_newest_tasks(project):
-    values = [h['value'] for h in notation.build_completion(project)['handles']]
-    assert values[:4] == list(notation.BUCKETS)
+    values = [h['value'] for h in resolve_notation.build_completion(project)['handles']]
+    assert values[:4] == list(resolve_notation.BUCKETS)
     assert values[4:6] == ['20260928100000', 'wire-hooks']
     assert 'old-task' in values
 
 
 def test_completion_header(project):
-    completion = notation.build_completion(project)
+    completion = resolve_notation.build_completion(project)
     assert completion['key'] == '^task'
     assert completion['skill'] == 'track-tasks'
 
