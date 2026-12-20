@@ -346,6 +346,6 @@ def test_append_token_estimate_preserves_rest_of_task(tmp_path):
     append_token_estimate(str(task), '## Pre-flight\n\n- Spec: 100 tokens\n')
     result = from_toml(task.read_text())
     assert result.goal == 'One sentence.'
-    assert result.done_when == ['Tests pass']
+    assert [c.statement for c in result.done_when] == ['Tests pass']
     assert result.status == 'pending'
     assert result.created == '2026-06-27'

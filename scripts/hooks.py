@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 hooks.py — context that agent harnesses add so the model can read track-tasks
-notations (`^task:20260927091033`, see notation.py).
+notations (`^task:20260927091033`, see resolve_notation.py).
 
 Invoked via:
   main.py hook session-start [--format text|claude] [--cwd DIR]
@@ -25,7 +25,7 @@ import os
 import sys
 from pathlib import Path
 
-import notation
+import resolve_notation
 
 CLAUDE_EVENT_NAMES = {'session-start': 'SessionStart', 'prompt': 'UserPromptSubmit'}
 
@@ -57,9 +57,9 @@ def run(event: str, fmt: str, stdin_text: str, cwd: str | None) -> str:
     prompt, harness_cwd = read_input(stdin_text, fmt)
     root = Path(cwd or harness_cwd or os.getcwd())
     if event == 'session-start':
-        text = notation.legend() if (root / 'tasks').is_dir() else ''
+        text = resolve_notation.legend() if (root / 'tasks').is_dir() else ''
     else:
-        text = notation.expand_prompt(prompt, root)
+        text = resolve_notation.expand_prompt(prompt, root)
     return format_output(text, event, fmt)
 
 

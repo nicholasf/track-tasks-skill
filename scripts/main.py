@@ -214,8 +214,8 @@ def _cmd_hooks(args: argparse.Namespace) -> None:
 
 
 def _cmd_notation(args: argparse.Namespace) -> None:
-    import notation
-    notation.main([args.action], Path(args.cwd) if args.cwd else Path.cwd())
+    import resolve_notation
+    resolve_notation.main([args.action], Path(args.cwd) if args.cwd else Path.cwd())
 
 
 def main() -> None:

@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 from task import ExecutionMode, Failure, Revision, Section, Task, from_toml, render, to_toml
 
 
@@ -132,8 +133,8 @@ def test_render_omits_recommended_approach_when_empty():
 def test_render_done_when_uses_checkbox():
     task = Task.model_validate({**_minimal(), 'done_when': ['Tests pass', 'No type errors']})
     output = render(task)
-    assert '- [ ] Tests pass' in output
-    assert '- [ ] No type errors' in output
+    assert '- [ ] **AC-1:** Tests pass' in output
+    assert '- [ ] **AC-2:** No type errors' in output
 
 
 def test_render_always_includes_results_section():
@@ -416,3 +417,79 @@ def test_sub_tasks_are_not_rendered():
         _minimal() | {'sub_tasks': [{'slug': 'secret-plan', 'path': 'secret-plan.toml'}]}
     )
     assert 'secret-plan.toml' not in render(t)
+
+
+# ── acceptance criteria ───────────────────────────────────────────────────────
+
+def _behaviour(**extra) -> dict:
+    """A complete given/when/then criterion, with any extra fields."""
+    return {'given': 'a task that is not failed', 'when': 'a revision is recorded',
+            'then': 'ValueError is raised', **extra}
+
+
+def _with_criteria(*criteria) -> Task:
+    """A minimal task holding these criteria."""
+    return Task.model_validate({**_minimal(), 'done_when': list(criteria)})
+
+
+def test_criteria_without_ids_are_numbered_around_existing_ones():
+    task = _with_criteria('first', {'id': 'AC-2', 'statement': 'second'}, 'third')
+    assert [c.id for c in task.done_when] == ['AC-1', 'AC-2', 'AC-3']
+
+
+def test_repeated_criterion_ids_are_rejected():
+    with pytest.raises(ValidationError, match='repeated criterion id: AC-1'):
+        _with_criteria({'id': 'AC-1', 'statement': 'a'}, {'id': 'AC-1', 'statement': 'b'})
+
+
+@pytest.mark.parametrize('criterion', [
+    {},
+    '',
+    {'given': 'a task', 'when': 'it is completed'},
+    {'then': 'it moves'},
+    {'statement': 'it works', 'when': 'run', 'then': 'passes'},
+    {'statement': 'it works', 'verify': 'hope'},
+    {'when': 'run', 'then': 'passes', 'thn': 'a typo'},
+])
+def test_incomplete_or_malformed_criteria_are_rejected(criterion):
+    with pytest.raises(ValidationError):
+        _with_criteria(criterion)
+
+
+def test_render_behaviour_criterion_with_how_it_is_verified():
+    output = render(_with_criteria(_behaviour(verify='test', check='test_revision_needs_failure')))
+    assert ('- [ ] **AC-1:** Given a task that is not failed, when a revision is recorded, '
+            'then ValueError is raised (verify by test: test_revision_needs_failure)') in output
+
+
+def test_render_behaviour_criterion_without_given():
+    output = render(_with_criteria({'when': 'the suite runs', 'then': 'it passes'}))
+    assert '- [ ] **AC-1:** When the suite runs, then it passes\n' in output
+
+
+def test_criteria_round_trip_and_omit_unset_fields():
+    task = _with_criteria(_behaviour(verify='command', check='pytest -q'), 'Docs are updated')
+    text = to_toml(task)
+    assert from_toml(text) == task
+    assert text.count('[[done_when]]') == 2
+    assert text.count('given = ') == 1
+
+
+def test_criteria_round_trip_alongside_other_tables():
+    task = _with_criteria(_behaviour()).model_copy(update={
+        'results': {'summary': 'done'},
+        'sections': {'1': Failure(outcome='stopped')},
+    })
+    assert from_toml(to_toml(task)) == task
+
+
+def test_plain_string_criteria_in_an_existing_file_still_load():
+    text = to_toml(Task.model_validate(_minimal()))
+    task = from_toml(text.replace('done_when = []', 'done_when = ["Tests pass"]'))
+    assert task.done_when[0].statement == 'Tests pass'
+
+
+def test_render_out_of_scope_only_when_set():
+    assert '## Out of scope' not in render(Task.model_validate(_minimal()))
+    output = render(Task.model_validate({**_minimal(), 'out_of_scope': ['Gates']}))
+    assert '## Out of scope\n\n- Gates' in output

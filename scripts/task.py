@@ -1,8 +1,9 @@
 import tomllib
 from enum import StrEnum
-from typing import Annotated, Literal
+from itertools import count
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 import toml_writer
 from workflow import TaskState
@@ -64,6 +65,52 @@ class Revision(Section):
 AnySection = Annotated[Failure | Revision, Field(discriminator='type')]
 
 
+class VerifyMethod(StrEnum):
+    """How a criterion is checked."""
+    test = 'test'
+    command = 'command'
+    review = 'review'
+
+
+class Criterion(BaseModel):
+    """One acceptance criterion: a single result that can be checked.
+
+    Written either as behaviour (`when` and `then`, with `given` for any
+    precondition) or, where that form is awkward, as a plain `statement`.
+    Unset fields are None rather than empty so they are left out of the TOML.
+    Unknown fields are rejected: a misspelt `then` would otherwise vanish.
+    """
+    model_config = ConfigDict(extra='forbid')
+
+    # Assigned by Task when not given, so a test, result or revision can refer
+    # to the criterion without quoting it.
+    id: str = ''
+    statement: str | None = None
+    given: str | None = None
+    when: str | None = None
+    then: str | None = None
+    verify: VerifyMethod | None = None
+    # What to run or look at: a test name, a command, or what a reviewer reads.
+    check: str | None = None
+
+    @model_validator(mode='after')
+    def _has_one_complete_form(self) -> 'Criterion':
+        """Require a statement or a when/then pair, and never both."""
+        behaviour = [self.given, self.when, self.then]
+        if self.statement and any(behaviour):
+            raise ValueError('a criterion takes a statement or given/when/then, not both')
+        if not self.statement and not (self.when and self.then):
+            raise ValueError('a criterion needs a statement, or both when and then')
+        return self
+
+    def text(self) -> str:
+        """The criterion as one sentence, without its id."""
+        if self.statement:
+            return self.statement
+        condition = f'Given {self.given}, when {self.when}' if self.given else f'When {self.when}'
+        return f'{condition}, then {self.then}'
+
+
 class SubTask(BaseModel):
     """One task a programme coordinates.
 
@@ -94,7 +141,11 @@ class Task(BaseModel):
     files_to_read: list[str] = []
     open_questions: list[str] = []
     recommended_approach: str = ''
-    done_when: list[str] = []
+    # What this task deliberately leaves alone, so it is not done by assumption.
+    out_of_scope: list[str] = []
+    # The acceptance criteria. A plain string is accepted as a statement, which
+    # is how every task file written before criteria had fields still loads.
+    done_when: list[Criterion] = []
     preflight: str = ''
     results: dict[str, str] = {}
     # Numbered records keyed by section number as a string, so they serialize
@@ -126,6 +177,25 @@ class Task(BaseModel):
     # it in a worktree of its own — at worktree_path above or elsewhere — is
     # its own call, not something this field decides.
     branch: str = ''
+
+    @field_validator('done_when', mode='before')
+    @classmethod
+    def _accept_plain_strings(cls, value: Any) -> Any:
+        """Read a bare string as a criterion with only a statement."""
+        if not isinstance(value, list):
+            return value
+        return [{'statement': v} if isinstance(v, str) else v for v in value]
+
+    @field_validator('done_when')
+    @classmethod
+    def _identify_criteria(cls, criteria: list[Criterion]) -> list[Criterion]:
+        """Give each criterion without an id the next free AC-n, and reject repeats."""
+        given = [c.id for c in criteria if c.id]
+        repeated = sorted({i for i in given if given.count(i) > 1})
+        if repeated:
+            raise ValueError(f'repeated criterion id: {", ".join(repeated)}')
+        free = (f'AC-{n}' for n in count(1) if f'AC-{n}' not in given)
+        return [c if c.id else c.model_copy(update={'id': next(free)}) for c in criteria]
 
 
 def to_toml(task: Task) -> str:
@@ -162,6 +232,11 @@ def render(task: Task) -> str:
         parts += [f'- {c}' for c in task.changes]
         parts.append('')
 
+    if task.out_of_scope:
+        parts += ['## Out of scope', '']
+        parts += [f'- {o}' for o in task.out_of_scope]
+        parts.append('')
+
     if task.files_to_read:
         parts += ['## Files to read before starting', '']
         parts += [f'- {f}' for f in task.files_to_read]
@@ -177,7 +252,7 @@ def render(task: Task) -> str:
 
     if task.done_when:
         parts += ['## Done when', '']
-        parts += [f'- [ ] {d}' for d in task.done_when]
+        parts += [_criterion_line(c) for c in task.done_when]
         parts.append('')
 
     _render_preflight(parts, task.preflight)
@@ -226,6 +301,13 @@ def latest_revision(task: Task) -> Revision | None:
 
 def _section(parts: list[str], heading: str, content: str) -> None:
     parts += [f'## {heading}', '', content, '']
+
+
+def _criterion_line(criterion: Criterion) -> str:
+    """One checkbox line: the id, the criterion, and how it is verified."""
+    line = f'- [ ] **{criterion.id}:** {criterion.text()}'
+    how = ': '.join(filter(None, [criterion.verify, criterion.check]))
+    return f'{line} (verify by {how})' if how else line
 
 
 def _render_preflight(parts: list[str], preflight: str) -> None:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-notation.py — skill notations for track-tasks, e.g. `^task:20260927091033`.
+resolve_notation.py — skill notations for track-tasks, e.g. `^task:20260927091033`.
 
 A notation is a short reference typed into a prompt. This skill resolves it
 into an expanded form, the text the notation stands for, which the prompt hook
@@ -164,7 +164,7 @@ def describe_task(item: TaskFile, root: Path) -> str:
     lines.append(f'Execution mode: {task.execution_mode}. Agent: {task.agent}. Model: {task.model}')
     lines.append(f'Goal: {task.goal}')
     if task.done_when:
-        lines.append('Done when: ' + '; '.join(task.done_when))
+        lines.append('Done when: ' + '; '.join(f'{c.id}: {c.text()}' for c in task.done_when))
     if task.sub_tasks:
         done = sum(1 for s in task.sub_tasks if s.done)
         subs = ', '.join(f'{s.slug or s.path} ({"done" if s.done else "not done"})' for s in task.sub_tasks)
