@@ -164,7 +164,7 @@ def describe_task(item: TaskFile, root: Path) -> str:
     lines.append(f'Execution mode: {task.execution_mode}. Agent: {task.agent}. Model: {task.model}')
     lines.append(f'Goal: {task.goal}')
     if task.done_when:
-        lines.append('Done when: ' + '; '.join(task.done_when))
+        lines.append('Done when: ' + '; '.join(f'{c.id}: {c.text()}' for c in task.done_when))
     if task.sub_tasks:
         done = sum(1 for s in task.sub_tasks if s.done)
         subs = ', '.join(f'{s.slug or s.path} ({"done" if s.done else "not done"})' for s in task.sub_tasks)

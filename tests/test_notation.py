@@ -90,7 +90,7 @@ def test_expand_by_short_code(project):
     assert 'Task 20260927091033: Add notation' in text
     assert 'File: tasks/pending/2026-09-27T09-10-33-add-notation.toml' in text
     assert 'Branch: feature/skill-notation' in text
-    assert 'Done when: tests pass; docs' in text
+    assert 'Done when: AC-1: tests pass; AC-2: docs' in text
 
 
 def test_expand_by_slug_is_case_insensitive(project):

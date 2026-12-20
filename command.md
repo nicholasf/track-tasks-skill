@@ -56,7 +56,16 @@ echo '{
   "files_to_read": ["backend/gate/main.py", "backend/gate/requirements.txt"],
   "open_questions": [],
   "recommended_approach": "Install structlog first, then wire at the request boundary.",
-  "done_when": ["All requests log at INFO", "uv run pytest passes"]
+  "out_of_scope": ["Log shipping and retention"],
+  "done_when": [
+    {"given": "the gate is running", "when": "any request is handled",
+     "then": "one INFO line is logged with its method, path and status",
+     "verify": "test", "check": "tests/test_logging.py"},
+    {"given": "the gate is running", "when": "a request carries an Authorization header",
+     "then": "the header value does not appear in the log",
+     "verify": "test", "check": "tests/test_logging.py"},
+    {"statement": "The full suite passes", "verify": "command", "check": "uv run pytest"}
+  ]
 }' | "${SKILLS_HOME:-$HOME/.agents/skills}/track-tasks-skill/.venv/bin/python3" \
      "${SKILLS_HOME:-$HOME/.agents/skills}/track-tasks-skill/scripts/main.py" \
      create \
@@ -92,7 +101,42 @@ echo '{
 ### Optional JSON fields
 
 `background`, `changes` (list), `files_to_read` (list), `open_questions` (list),
-`recommended_approach`, `done_when` (list). All default to empty.
+`recommended_approach`, `out_of_scope` (list), `done_when` (list of criteria, below). All default
+to empty.
+
+### Acceptance criteria
+
+`done_when` holds the acceptance criteria: what must be true for the task to be complete.
+
+| Field | Description |
+|---|---|
+| `given` | The precondition, if there is one |
+| `when` | The action or event |
+| `then` | The exact expected result |
+| `statement` | The whole criterion as one sentence, instead of `given`/`when`/`then` |
+| `verify` | Optional. How it is checked: `test`, `command` or `review` |
+| `check` | Optional. What to run or look at: a test, a command, or what a reviewer reads |
+| `id` | Optional. Assigned as `AC-1`, `AC-2`, ... when omitted; must be unique in the task |
+
+Use `when` and `then` for behaviour, and `statement` where that form is awkward ("The full suite
+passes"). A criterion with neither, or with both, is rejected. A plain string is read as a
+`statement`, so older task files still load.
+
+Each criterion should be:
+
+- **Specific** — states the condition and the exact result. Not "`latest_section` is updated", but
+  "when a second failure is recorded, then `latest_section` is `2`".
+- **Testable** — two people checking it would agree on whether it passed.
+- **Single** — one result, so it cannot half pass. Split a criterion joined by "and".
+- **About behaviour** — what must be true, not how to code it.
+
+The list as a whole should:
+
+- cover failure cases as well as success
+- say what must not change, where the task could plausibly break it
+- leave anything the task deliberately does not do to `out_of_scope`
+
+Refer to criteria by id in results, corrections and revisions ("AC-2 fails: ...").
 
 ### Preflight values
 
@@ -168,7 +212,8 @@ A task file is a **specification**, not an implementation. The executing model w
 - Interfaces, method signatures, and type contracts (what the code must satisfy)
 - Behaviour constraints and invariants (e.g. "hash with SHA-256 before storing", "return 401 if the header is absent")
 - Known gotchas or non-obvious ordering constraints
-- Verifiable acceptance criteria
+- Acceptance criteria, each with how it is verified (see **Acceptance criteria**)
+- What is out of scope, where the executing model might otherwise assume it
 
 **Do not include:**
 - Working implementation code — not even as a "starting point" or "example". The executing model will shadow it verbatim and the orchestrating model has done the work for free.
